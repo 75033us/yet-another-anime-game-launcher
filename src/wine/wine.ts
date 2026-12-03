@@ -11,6 +11,8 @@ import {
   stats,
   resolve,
   writeFile,
+  env as hostEnv,
+  fileOrDirExists,
 } from "@utils";
 import { dirname, join } from "path-browserify";
 import { WineDistribution } from "./distro";
@@ -20,6 +22,7 @@ export async function createWine(options: {
   distro: WineDistribution;
 }) {
   const loaderBin = await getCorrectWineBinary();
+  const gameWindowIcon = await getGameWindowIcon();
 
   async function cmd(command: string, args: string[]) {
     return await exec("cmd", [command, ...args]);
@@ -83,6 +86,7 @@ export async function createWine(options: {
     return {
       WINEDEBUG: "fixme-all,err-unwind,+timestamp",
       WINEPREFIX: options.prefix,
+      ...(gameWindowIcon ? { YAAGL_APP_ICON: gameWindowIcon } : {}),
     };
   }
 
@@ -174,6 +178,19 @@ reg add "HKEY_LOCAL_MACHINE\\SOFTWARE\\NVIDIA Corporation\\Global\\NGXCore" /v F
       ...options.distro.attributes,
     },
   };
+}
+
+// Path of the neutral Dock/Cmd-Tab icon for the game window, or undefined when it
+// is switched off (YAAGL_NEUTRAL_GAME_ICON=0) or the file is missing. Only a Wine
+// whose winemac.so honours YAAGL_APP_ICON uses it; any other Wine ignores the variable.
+async function getGameWindowIcon() {
+  try {
+    if ((await hostEnv("YAAGL_NEUTRAL_GAME_ICON")) === "0") return undefined;
+    const iconPath = "./sidecar/icons/GameWindowIconF.png";
+    return (await fileOrDirExists(iconPath)) ? resolve(iconPath) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function getCorrectWineBinary() {
