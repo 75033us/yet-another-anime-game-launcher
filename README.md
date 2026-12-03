@@ -24,6 +24,10 @@ Just follow these, or share and ruin this project for all other macOS (including
 
 This is a list of people/organization violating Yaagl policies -->
 
+## App icon
+
+The launcher's own window/Dock/Cmd-Tab icon (`modes.window.icon` in `neutralino.config.json`, also what `build-app.js` turns into `icon.icns`) is intentionally a plain gray tile with the text "YAAGL" (`src/icons/NeutralTile.png`) so the app looks low-profile. The per-game icons used by the HSR, Honkai and ZZZ builds in `build-app.js` are unchanged.
+
 ## Is it safe?
 
 Use it at your own risk. Or enjoying it with a new f2p account.

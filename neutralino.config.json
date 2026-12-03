@@ -37,7 +37,7 @@
       "maximize": false,
       "hidden": true,
       "resizable": false,
-      "icon": "/src/icons/Paimon.cr.png",
+      "icon": "/src/icons/NeutralTile.png",
       "exitProcessOnClose": false
     }
   },
