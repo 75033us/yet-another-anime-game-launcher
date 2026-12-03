@@ -1,0 +1,31 @@
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 741f7fd..4e95dd7 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -826,7 +826,25 @@ void activate_on_following_focus(void)
+  */
+ static void set_app_icon(void)
+ {
+-    CFArrayRef images = create_app_icon_images();
++    CFArrayRef images;
++    const char *override;
++
++    /* YAAGL: if YAAGL_APP_ICON names a readable png/icns file, use it as the
++     * application (Dock / Cmd-Tab) icon instead of the exe's own icon. */
++    if ((override = getenv("YAAGL_APP_ICON")) && override[0] && !access(override, R_OK))
++    {
++        CFURLRef override_url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)override,
++                                                                        strlen(override), FALSE);
++        if (override_url)
++        {
++            TRACE("using YAAGL_APP_ICON %s\n", debugstr_a(override));
++            macdrv_set_application_icon(NULL, override_url);
++            CFRelease(override_url);
++            return;
++        }
++    }
++
++    images = create_app_icon_images();
+     if (images)
+     {
+         macdrv_set_application_icon(images, NULL);
