@@ -26,7 +26,9 @@ This is a list of people/organization violating Yaagl policies -->
 
 ## App icon
 
-The launcher's own window/Dock/Cmd-Tab icon (`modes.window.icon` in `neutralino.config.json`, also what `build-app.js` turns into `icon.icns`) is intentionally a plain gray tile with the text "YAAGL" (`src/icons/NeutralTile.png`) so the app looks low-profile. The per-game icons used by the HSR, Honkai and ZZZ builds in `build-app.js` are unchanged.
+The launcher's own window/Dock/Cmd-Tab icon (`modes.window.icon` in `neutralino.config.json`, also what `build-app.js` turns into `icon.icns`) is intentionally a muted, original icon (`src/icons/LauncherIconF.png`) so the app looks low-profile. The earlier plain gray tile (`src/icons/NeutralTile.png`) is kept. The per-game icons used by the HSR, Honkai and ZZZ builds in `build-app.js` are unchanged.
+
+The game window gets a second icon (`sidecar/icons/GameWindowIconF.png`, copied next to the app as a real file). The launcher passes its path to Wine as `YAAGL_APP_ICON`; this only has an effect with a Wine whose `winemac.so` honours that variable, and any other Wine ignores it. Set `YAAGL_NEUTRAL_GAME_ICON=0` in the launcher's environment to turn it off.
 
 ## Is it safe?
 

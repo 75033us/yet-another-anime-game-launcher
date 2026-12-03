@@ -37,7 +37,7 @@
       "maximize": false,
       "hidden": true,
       "resizable": false,
-      "icon": "/src/icons/NeutralTile.png",
+      "icon": "/src/icons/LauncherIconF.png",
       "exitProcessOnClose": false
     }
   },
