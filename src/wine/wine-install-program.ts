@@ -32,6 +32,7 @@ import {
   prepareD3DMetalWine,
   verifyD3DMetalArchive,
 } from "./d3dmetal";
+import { applyNeutralDriver } from "./neutral-driver";
 
 export async function createWineInstallProgram({
   aria2,
@@ -126,6 +127,7 @@ export async function createWineInstallProgram({
       yield ["setStateText", "CONFIGURING_ENVIRONMENT"];
 
       await addCertsToWine(wineBinaryDir);
+      await applyNeutralDriver(targetDistro.id, wineBinaryDir);
       await xattrRemove("com.apple.quarantine", wineBinaryDir);
 
       yield ["setStateText", "CONFIGURING_ENVIRONMENT"];
