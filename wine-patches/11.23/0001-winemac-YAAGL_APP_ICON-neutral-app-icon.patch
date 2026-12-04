@@ -1,0 +1,95 @@
+winemac: use YAAGL_APP_ICON as the application icon.
+
+Our patch from ../0001, rebased on wine-11.23, where macdrv_set_application_icon()
+no longer takes a file URL.  Licence: LGPL 2.1 or later, like Wine.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index ed2af1039a6..4784dd898be 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -2560,6 +2560,28 @@ void macdrv_set_application_icon(CFArrayRef images)
+     });
+ }
+ 
++/***********************************************************************
++ *              macdrv_set_application_icon_from_url
++ *
++ * Set the application icon from an image file (png, icns, ...).  Returns
++ * false, and leaves the icon alone, if the file can't be read as an image.
++ */
++bool macdrv_set_application_icon_from_url(CFURLRef url)
++{
++    @autoreleasepool
++    {
++        NSImage* image = [[[NSImage alloc] initWithContentsOfURL:(NSURL*)url] autorelease];
++
++        if (!image)
++            return false;
++
++        OnMainThreadAsync(^{
++            [[WineApplicationController sharedController] setApplicationIcon:image];
++        });
++        return true;
++    }
++}
++
+ /***********************************************************************
+  *              macdrv_quit_reply
+  */
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+index 221b5fb71f3..67fa7c6f34d 100644
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -192,6 +192,7 @@ static inline CGPoint cgpoint_win_from_mac(CGPoint point)
+ extern int macdrv_start_cocoa_app(unsigned long long tickcount);
+ extern void macdrv_beep(void);
+ extern void macdrv_set_application_icon(CFArrayRef images);
++extern bool macdrv_set_application_icon_from_url(CFURLRef url);
+ extern void macdrv_quit_reply(int reply);
+ extern bool macdrv_using_input_method(void);
+ extern void macdrv_set_mouse_capture_window(WineWindow *window);
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 1aeeea80973..c0c3b851aae 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -26,6 +26,9 @@
+ #endif
+ 
+ #include "config.h"
++
++#include <unistd.h>
++
+ #include "macdrv.h"
+ 
+ #include <IOKit/pwr_mgt/IOPMLib.h>
+@@ -787,7 +790,29 @@ void activate_on_following_focus(void)
+  */
+ static void set_app_icon(void)
+ {
+-    CFArrayRef images = create_app_icon_images();
++    CFArrayRef images;
++    const char *override;
++
++    /* YAAGL: if YAAGL_APP_ICON names a readable png/icns file, use it as the
++     * application (Dock / Cmd-Tab) icon instead of the exe's own icon. */
++    if ((override = getenv("YAAGL_APP_ICON")) && override[0] && !access(override, R_OK))
++    {
++        CFURLRef override_url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)override,
++                                                                        strlen(override), FALSE);
++        if (override_url)
++        {
++            bool used = macdrv_set_application_icon_from_url(override_url);
++
++            CFRelease(override_url);
++            if (used)
++            {
++                TRACE("using YAAGL_APP_ICON %s\n", debugstr_a(override));
++                return;
++            }
++        }
++    }
++
++    images = create_app_icon_images();
+     if (images)
+     {
+         macdrv_set_application_icon(images);

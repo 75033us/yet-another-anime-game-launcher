@@ -1,0 +1,183 @@
+winemac: export macdrv_functions for DXMT.
+
+Written for wine-11.23.  Table and window data layout follow CrossOver hack
+22435 by way of riverfog7/macports-wine, branch crossover-wine,
+wine-stable/files/0014-winemac-DXMT-export.patch (made for Wine 11.0).
+Never run with a game.  Licence: LGPL 2.1 or later, like Wine.
+
+diff --git a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
+index 1854d1cd33b..db3ce4b1377 100644
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -243,6 +243,7 @@ extern void macdrv_ime_set_text(HWND hwnd, CFStringRef text, bool complete,
+     unsigned int        per_pixel_alpha : 1;    /* is window using per-pixel alpha? */
+     unsigned int        minimized : 1;          /* is window minimized? */
+     unsigned int        fullscreen : 1;         /* is the window visible rect fullscreen? (unrelated to native AppKit/Cocoa fullscreen) */
++    struct client_surface *dxmt_surface;        /* view handed out through macdrv_functions */
+ };
+ 
+ struct macdrv_client_surface
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index c0c3b851aae..bc50f2e16d6 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1227,6 +1227,117 @@ bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface
+     return surface->metal_swapchain != NULL;
+ }
+ 
++
++/***********************************************************************
++ *              macdrv_functions
++ *
++ * Entry points that DXMT's winemetal.so looks up with dlsym() to get a
++ * Metal view for a window.  Table layout and window data layout follow
++ * CrossOver hack 22435 (LGPL), by way of the DXMT export patch in the
++ * macports-wine recipes, ported to the client surface interface.
++ */
++struct dxmt_win_data
++{
++    HWND                    hwnd;
++    WineWindow             *cocoa_window;
++    WineContentView        *cocoa_view;             /* unused */
++    WineContentView        *client_cocoa_view;
++    struct macdrv_win_data *data;                   /* private, locked until release */
++};
++
++struct macdrv_functions_t
++{
++    void (*macdrv_init_display_devices)(BOOL);      /* not provided */
++    struct dxmt_win_data *(*get_win_data)(HWND hwnd);
++    void (*release_win_data)(struct dxmt_win_data *data);
++    WineWindow *(*macdrv_get_cocoa_window)(HWND hwnd, bool require_on_screen);
++    MTLDevice_id (*macdrv_create_metal_device)(void);
++    void (*macdrv_release_metal_device)(MTLDevice_id device);
++    WineMetalView *(*macdrv_view_create_metal_view)(WineContentView *view, MTLDevice_id device);
++    CAMetalLayer *(*macdrv_view_get_metal_layer)(WineMetalView *view);
++    void (*macdrv_view_release_metal_view)(WineMetalView *view);
++    void *on_main_thread;                           /* not provided */
++};
++C_ASSERT(sizeof(struct macdrv_functions_t) == 10 * sizeof(void *));
++
++/* Make sure the window has its own client surface and that it is the one shown.
++ * Must be called without the window data lock: win32u takes its surface lock
++ * before the driver takes ours. */
++static void show_dxmt_surface(HWND hwnd)
++{
++    struct client_surface *surface = NULL, *created = NULL;
++    struct macdrv_win_data *data;
++
++    if (!(data = get_win_data(hwnd))) return;
++    if ((surface = data->dxmt_surface)) client_surface_add_ref(surface);
++    release_win_data(data);
++
++    if (!surface)
++    {
++        if (!(created = macdrv_CreateClientSurface(hwnd, 0, FALSE))) return;
++        if ((data = get_win_data(hwnd)))
++        {
++            if (!data->dxmt_surface)
++            {
++                data->dxmt_surface = created;
++                created = NULL;
++            }
++            surface = data->dxmt_surface;
++            client_surface_add_ref(surface);
++            release_win_data(data);
++        }
++        if (created) client_surface_release(created);
++        if (!surface) return;
++    }
++
++    client_surface_present(surface);
++    client_surface_release(surface);
++}
++
++static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
++{
++    struct macdrv_win_data *data;
++    struct dxmt_win_data *ret;
++
++    TRACE("hwnd %p\n", hwnd);
++
++    show_dxmt_surface(hwnd);
++
++    if (!(data = get_win_data(hwnd))) return NULL;
++    if (!data->dxmt_surface || !(ret = calloc(1, sizeof(*ret))))
++    {
++        release_win_data(data);
++        return NULL;
++    }
++    ret->hwnd = hwnd;
++    ret->cocoa_window = data->cocoa_window;
++    ret->client_cocoa_view = impl_from_client_surface(data->dxmt_surface)->cocoa_view;
++    ret->data = data;
++    return ret;
++}
++
++static void dxmt_release_win_data(struct dxmt_win_data *data)
++{
++    if (!data) return;
++    release_win_data(data->data);
++    free(data);
++}
++
++DECLSPEC_EXPORT struct macdrv_functions_t macdrv_functions =
++{
++    NULL,
++    dxmt_get_win_data,
++    dxmt_release_win_data,
++    macdrv_get_cocoa_window,
++    macdrv_create_metal_device,
++    macdrv_release_metal_device,
++    macdrv_view_create_metal_view,
++    macdrv_view_get_metal_layer,
++    macdrv_view_release_metal_view,
++    NULL
++};
++
++
+ /**********************************************************************
+  *              SetDesktopWindow   (MACDRV.@)
+  */
+@@ -1299,6 +1410,7 @@ LRESULT macdrv_DesktopWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+  */
+ void macdrv_DestroyWindow(HWND hwnd)
+ {
++    struct client_surface *surface;
+     struct macdrv_win_data *data;
+ 
+     TRACE("%p\n", hwnd);
+@@ -1309,9 +1421,13 @@ void macdrv_DestroyWindow(HWND hwnd)
+ 
+     destroy_cocoa_window(data);
+ 
++    surface = data->dxmt_surface;
+     CFDictionaryRemoveValue(win_datas, hwnd);
+     release_win_data(data);
+     free(data);
++
++    /* released after the window data is gone, so detaching doesn't touch it */
++    if (surface) client_surface_release(surface);
+ }
+ 
+ 
+@@ -1682,6 +1798,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+     struct macdrv_win_data *data;
+     unsigned int new_style = NtUserGetWindowLongW(hwnd, GWL_STYLE);
+     struct window_rects old_rects;
++    bool dxmt_surface;
+ 
+     if (!(data = get_win_data(hwnd))) return;
+ 
+@@ -1734,7 +1851,11 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
+     }
+ 
+ done:
++    dxmt_surface = data->dxmt_surface != NULL;
+     release_win_data(data);
++
++    /* win32u doesn't track this surface, so keep its size in step ourselves */
++    if (dxmt_surface) show_dxmt_surface(hwnd);
+ }
+ 
+ 
