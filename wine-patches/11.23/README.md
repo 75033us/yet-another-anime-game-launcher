@@ -52,12 +52,22 @@ Not ported, although the 11.0 based distros carry them (`riverfog7/macports-wine
 | Rosetta hacks 24945, 25719 (faults on writable and executable pages) | apply only with fuzz; 11.23 rewrote this fault handling, so they need testing |
 | Rosetta hack 20186 | applies only with fuzz |
 | `kernelbase` hacks (extra command line, 13322/17315/21883) | do not apply |
-| Game video (Media Foundation) patch | does not apply |
+| Game video (Media Foundation) patch | applies only with fuzz (`mfreadwrite/reader.c` changed) |
 | Hack 22435 `ntdll` part | applies; only D3DMetal needs it |
 | CN `crypt32` fix | not needed for the global game |
 | msync | left out; the Genshin launch file does not switch it on |
 
-Expect crashes or broken video until the first four rows are dealt with.
+Expect crashes or broken video until the Rosetta, `kernelbase` and video rows are dealt with.
+
+## Known weak points of the ported code (from review, fix before running a game)
+
+- `0002`: Wine caches one Metal view per window view without an extra reference. Two live creates for
+  the same window, then two releases, would release it twice. Whether DXMT does that is not known.
+- `0002`: a child window's view is re-placed only when that window itself moves, and the view stays
+  until the window is destroyed.
+- `0002`: DXMT does not check for an empty answer, so a window without driver data would crash it.
+- `0004` (as in the original hack): it also toggles data pages of program images and does not check
+  whether changing the protection worked.
 
 ## "To use 11.23, do I only need to change `build.sh`?"
 
