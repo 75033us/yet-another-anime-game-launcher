@@ -8,6 +8,13 @@ game window's Dock and Cmd-Tab icon can be a neutral image instead of the Window
 - `WINEDEBUG=+macdrv` logs `using YAAGL_APP_ICON "<path>"` when the override is used.
 - No other change. The patch is in `0001-winemac-YAAGL_APP_ICON-neutral-app-icon.patch`.
 
+## Newer upstream Wine
+
+[`11.23/`](11.23/README.md) holds patches and a build script for upstream `wine-11.23`. It builds the
+macOS side only and is not a runnable Wine. Changing `build.sh` alone is **not** enough to use 11.23
+(a PE toolchain, more patches, packaging, a launcher distro entry and a prefix wipe are involved);
+the full list is in that README. Everything below is about the 11.0 based driver that is installed.
+
 ## Source it applies to
 
 CodeWeavers CrossOver 26.1.0 source (Wine 11.0 base), public LGPL tarball:
