@@ -1,5 +1,4 @@
 import {
-  cp,
   exec,
   fileOrDirExists,
   forceMove,
@@ -41,7 +40,9 @@ async function replaceDriver(
     return `${kept} no patched copy at ${source}`;
   }
   // Hash the staged copy, so the bytes that were checked are the bytes moved in.
-  await cp(source, staged);
+  // No "cp -p": it would carry a Finder lock over, and a locked file in wine/
+  // cannot be moved into place or removed by the next install.
+  await exec(["/bin/cp", source, staged]);
   if ((await sha256File(staged)) !== expected.patched) {
     return `${kept} unexpected hash for ${source}`;
   }

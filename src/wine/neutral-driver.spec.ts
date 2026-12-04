@@ -176,8 +176,31 @@ describe("neutral driver after a Wine install", () => {
     expect(await fs.readFile(target, "utf8")).toBe(STOCK);
   });
 
+  const onMac = process.platform === "darwin" ? it : it.skip;
+  onMac("does not carry a lock on the stored copy into wine/", async () => {
+    await put(source, PATCHED);
+    await runShell(`/usr/bin/chflags uchg '${source}'`);
+    try {
+      await apply();
+      expect(await fs.readFile(target, "utf8")).toBe(PATCHED);
+      await fs.writeFile(target, PATCHED); // throws if the lock came along
+    } finally {
+      await runShell(`/usr/bin/chflags nouchg '${source}'`);
+    }
+  });
+
   it("gates on a distribution the launcher still offers", async () => {
     const distro = await fs.readFile(join(__dirname, "distro.ts"), "utf8");
     expect(distro).toContain(`id: "${NEUTRAL_DRIVER_DISTRO_ID}"`);
+  });
+
+  it("is called by the installer after unpacking and before wineboot", async () => {
+    const installer = await fs.readFile(
+      join(__dirname, "wine-install-program.ts"),
+      "utf8"
+    );
+    const call = installer.indexOf("await applyNeutralDriver(targetDistro.id,");
+    expect(call).toBeGreaterThan(installer.lastIndexOf("await tar_extract("));
+    expect(call).toBeLessThan(installer.indexOf('wine.exec("wineboot"'));
   });
 });
