@@ -26,20 +26,34 @@ WORKDIR="$HOME/wine-11.23-build" bash wine-patches/11.23/smoke-test.sh
 Use a new, empty `WORKDIR`. The build takes a few minutes on a Mac Studio (18 cores). Nothing is
 `make install`ed; Wine runs from `$WORKDIR/build`.
 
-`smoke-test.sh` uses new prefixes and a scratch `HOME` inside `WORKDIR` (a prefix links its
-Documents, Desktop and Downloads folders to `HOME`), and switches off the Mono and Gecko installers,
-menu entries and the Mac driver, so that nothing opens a window.
+`smoke-test.sh` keeps its prefixes inside `WORKDIR`. Its Windows checks also use a scratch `HOME`
+there (a prefix links its Documents, Desktop and Downloads folders to `HOME`), and switch off the
+Mono and Gecko installers, menu entries and the Mac driver, so that nothing opens a window. The
+version and `wineserver` checks before them run with your own `HOME`.
 
 ## Result (2026-12-03, Mac Studio, macOS 27.2, Xcode clang, mingw-w64 14.0.0 with GCC 16.2.0)
 
 First full build (patches `0001`-`0005`; `build.sh` then allowed fuzzy patching, checked fewer
-patch markers and had Vulkan switched on), `smoke-test.sh` passed:
+patch markers and had Vulkan switched on). `smoke-test.sh` printed:
 
-- `wine --version` prints `wine-11.23`; `wineserver` starts and stops; the built modules load and
-  `macdrv_functions` is exported with the expected entries.
-- `wineboot --init` created a prefix; `cmd /c ver` answered.
-- `windows-check.c`, built for x86_64 and for i386, passed: code it rewrites in its own process, and
-  code it writes and rewrites in another process, both run in their new form.
+```
+loader: wine-11.23
+wineserver: started and stopped (prefix <WORKDIR>/smoke-prefix)
+macdrv_functions: found, 8 of 10 entries set as designed
+
+Microsoft Windows 10.0.19045
+64-bit program
+rewritten code in this process: ok
+code rewritten in another process: ok
+32-bit program
+rewritten code in this process: ok
+code rewritten in another process: ok
+```
+
+The version of the script that ran then reported success whatever happened before its last command
+(since fixed), so the lines above are the evidence, not its verdict. `wineboot --init` created the
+prefix and the programs ran in it; its exit status was not checked. **The fixed script has not been
+run.**
 
 The committed `build.sh` and patches, again from an empty folder: the build completes; `wine
 --version` prints `wine-11.23`; `wineserver` started and stopped with a scratch prefix;
@@ -49,8 +63,8 @@ this final build:** later in the same session its worktree guard refused a comma
 them. The same patches plus `unproven/0006` also compile.
 
 Not tested: the icon switch, the DXMT view code, drawing, sound, video, the timeout fix, and whether
-the Rosetta patches `0004` and `0005` are needed or work (the check programs pass with them; there is
-no run without them).
+the Rosetta patches `0004` and `0005` are needed or work (in the first build's run the check programs
+printed "ok" with them; there is no run without them).
 
 ## Patches applied
 
@@ -80,6 +94,7 @@ repository, read only).
 | `winemetal` placeholder module | not ported; the launcher copies DXMT's own `winemetal` files into place |
 | CN `crypt32` fix | not needed for the global game |
 | msync | left out; the Genshin launch file does not switch it on |
+| esync | not in this build; the launch file sets `WINEESYNC=1`, but a string scan of the installed 11.0-1 `ntdll.so` and `wineserver` finds no esync either |
 
 The probe is one small single-threaded program (`clang -arch x86_64 -o rosetta-probe
 rosetta-probe.c`). It shows that those four conditions did not occur here, not that a game on
@@ -110,8 +125,12 @@ included either.
 - `0002`: a child window's view is re-placed only when that window itself moves, and the view stays
   until the window is destroyed.
 - `0002`: DXMT does not check for an empty answer, so a window without driver data would crash it.
+- `0002`: every position change shows the DXMT view again, over any other view of that window
+  (OpenGL, Vulkan), even after DXMT released its Metal view, until the window is destroyed.
 - `0004` (as in the original hack): it also toggles data pages of program images and does not check
-  whether changing the protection worked.
+  whether changing the protection worked. It restores the first page's old protection on the whole
+  written range, and it only looks at the protection the memory was allocated with, so memory
+  allocated writable and made executable later is not toggled.
 
 ## "To use 11.23, do I only need to change `build.sh`?"
 

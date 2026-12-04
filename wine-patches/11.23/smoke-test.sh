@@ -1,8 +1,9 @@
 #!/bin/bash
 # smoke-test.sh - check what build.sh produced: version, wineserver start and
 # stop, DXMT's lookup table, then wineboot and console programs (64- and
-# 32-bit).  Uses only new scratch WINEPREFIXes and a scratch HOME inside
-# WORKDIR.  It does not test drawing, sound, video or any game.
+# 32-bit).  Its WINEPREFIXes are inside WORKDIR (reused by a second run), and
+# the Windows checks use a scratch HOME there too.  It does not test drawing,
+# sound, video or any game.
 #
 # Usage: WORKDIR=/the/build.sh/workdir bash smoke-test.sh
 set -euo pipefail
@@ -41,10 +42,11 @@ function compile_windows_checks() {
   "$mingw_bin/i686-w64-mingw32-gcc" -Wall -Werror -O1 -o "$workdir/windows-check32.exe" "$here/windows-check.c"
 }
 
-# Runs Wine in a new prefix with a scratch HOME (a prefix links its Documents,
-# Desktop and Downloads to HOME).  No Mono or Gecko installer, no menu entries
-# and no Mac driver, so that nothing opens a window.  The subshell ends this
-# prefix's wineserver however it exits.
+# Runs Wine in a prefix inside WORKDIR with a scratch HOME (a prefix links its
+# Documents, Desktop and Downloads to HOME).  No Mono or Gecko installer, no menu
+# entries and no Mac driver, so that nothing opens a window.  The subshell ends
+# this prefix's wineserver however it exits.  Bash ignores "set -e" in a subshell
+# that is followed by "||", so every command needs its own "|| exit 1".
 function check_windows() {
   local build="$1" workdir="$2"
   mkdir -p "$workdir/smoke-home"
@@ -53,10 +55,10 @@ function check_windows() {
     export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d;winemac.drv=d"
     export WINEDEBUG="err+all,fixme-all"
     trap '"$build/server/wineserver" -k || true' EXIT
-    "$build/loader/wine" wineboot --init
-    "$build/loader/wine" cmd /c ver
-    "$build/loader/wine" "$workdir/windows-check64.exe"
-    "$build/loader/wine" "$workdir/windows-check32.exe"
+    "$build/loader/wine" wineboot --init || exit 1
+    "$build/loader/wine" cmd /c ver || exit 1
+    "$build/loader/wine" "$workdir/windows-check64.exe" || exit 1
+    "$build/loader/wine" "$workdir/windows-check32.exe" || exit 1
   ) 2>"$workdir/smoke-wine.log" || die "a Windows check failed, see $workdir/smoke-wine.log"
   echo "windows: wineboot, cmd and both check programs passed (log $workdir/smoke-wine.log)"
 }
