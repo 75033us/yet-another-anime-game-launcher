@@ -35,8 +35,12 @@ function fetch_source() {
 # used: inside another repository it skips the files and still exits 0.)
 function prepare_source() {
   local workdir="$1" tarball="$2" patch_dir="$3"
-  local src="$workdir/src/wine-$WINE_VERSION" patch_file
-  [ -f "$src/.yaagl-patched" ] && return 0
+  local src="$workdir/src/wine-$WINE_VERSION" patch_file patch_sum
+  patch_sum="$(cat "$patch_dir"/0*.patch | shasum -a 256)"
+  if [ -f "$src/.yaagl-patched" ]; then
+    [ "$(cat "$src/.yaagl-patched")" = "$patch_sum" ] || die "patches changed since $src was prepared; use a new WORKDIR"
+    return 0
+  fi
   [ ! -e "$src" ] || die "half-prepared source in $src; use a new WORKDIR"
   mkdir -p "$workdir/src"
   tar -xf "$tarball" -C "$workdir/src"
@@ -47,7 +51,7 @@ function prepare_source() {
   grep -q YAAGL_APP_ICON "$src/dlls/winemac.drv/window.c" || die "icon patch did not land"
   grep -q macdrv_functions "$src/dlls/winemac.drv/window.c" || die "DXMT patch did not land"
   grep -q WINE_ENABLE_TIMEOUT_FIX "$src/dlls/ws2_32/socket.c" || die "timeout patch did not land"
-  touch "$src/.yaagl-patched"
+  echo "$patch_sum" >"$src/.yaagl-patched"
 }
 
 # CC/--build/--host force x86_64 (the host is arm64). --enable-archs=none turns
