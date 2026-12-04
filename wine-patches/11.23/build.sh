@@ -1,16 +1,18 @@
 #!/bin/bash
-# build.sh - build the macOS side (x86_64) of upstream Wine 11.23 with the
-# patches in this folder, on an Apple Silicon Mac.
+# build.sh - build upstream Wine 11.23 with the patches in this folder, on an
+# Apple Silicon Mac: the macOS side (x86_64, runs under Rosetta) and the Windows
+# (PE) modules for i386 and x86_64.
 #
-# This is NOT a runnable Wine: the Windows (PE) modules are not built, because
-# that needs a PE linker (lld or mingw-w64) that this script does not install.
+# This is NOT a replacement for the launcher's Wine distro: libraries such as
+# FreeType and GnuTLS are left out and several game patches are not ported.
 # See README.md for everything that is still missing.
 #
 # Usage:   WORKDIR=/path/to/empty/folder bash build.sh
-# Output:  $WORKDIR/build  (wineserver, the loader and the *.so modules)
+# Output:  $WORKDIR/build  (run Wine from there; nothing is "make install"ed)
 #
-# Needs: Xcode command line tools (Apple clang, flex, make) and Homebrew bison 3+.
-# Nothing is installed or copied into any Wine install.
+# Needs: Xcode command line tools (Apple clang, flex, make), Homebrew bison 3+
+# and Homebrew mingw-w64. This script installs nothing, and nothing is copied
+# into any Wine install.
 set -euo pipefail
 
 WINE_VERSION="11.23"
@@ -31,8 +33,13 @@ function fetch_source() {
   echo "$SHA512  $tarball" | shasum -a 512 -c -
 }
 
-# Extract a fresh tree and apply every patch with patch(1). (git apply is not
-# used: inside another repository it skips the files and still exits 0.)
+function check_landed() {
+  grep -q "$2" "$1" || die "patch did not land: no '$2' in $1"
+}
+
+# Extract a fresh tree and apply every patch with patch(1), without fuzzy
+# matching. (git apply is not used: inside another repository it skips the files
+# and still exits 0.)
 function prepare_source() {
   local workdir="$1" tarball="$2" patch_dir="$3"
   local src="$workdir/src/wine-$WINE_VERSION" patch_file patch_sum
@@ -46,59 +53,73 @@ function prepare_source() {
   tar -xf "$tarball" -C "$workdir/src"
   for patch_file in "$patch_dir"/0*.patch; do
     echo "applying $(basename "$patch_file")"
-    patch -p1 --forward --batch -d "$src" -i "$patch_file"
+    patch -p1 -F0 --forward --batch -d "$src" -i "$patch_file"
   done
-  grep -q YAAGL_APP_ICON "$src/dlls/winemac.drv/window.c" || die "icon patch did not land"
-  grep -q macdrv_functions "$src/dlls/winemac.drv/window.c" || die "DXMT patch did not land"
-  grep -q WINE_ENABLE_TIMEOUT_FIX "$src/dlls/ws2_32/socket.c" || die "timeout patch did not land"
+  check_landed "$src/dlls/winemac.drv/window.c" YAAGL_APP_ICON
+  check_landed "$src/dlls/winemac.drv/window.c" macdrv_functions
+  check_landed "$src/dlls/ws2_32/socket.c" WINE_ENABLE_TIMEOUT_FIX
+  check_landed "$src/dlls/ntdll/unix/virtual.c" toggle_executable_pages_for_rosetta
+  check_landed "$src/dlls/wow64cpu/cpu.c" use_rosetta2_workaround
   echo "$patch_sum" >"$src/.yaagl-patched"
 }
 
-# CC/--build/--host force x86_64 (the host is arm64). --enable-archs=none turns
-# the PE modules off. The --without-* options keep out libraries that exist only
-# as arm64 builds on this Mac.
-function build_unix_side() {
-  local workdir="$1" bison_bin="$2"
+# CC/--build/--host force x86_64 (the host is arm64). PATH holds only bison, the
+# mingw-w64 cross compilers and the system, so no pkg-config can bring in the
+# arm64 Homebrew libraries. The --without-* options name libraries that are left
+# out or do not exist on macOS. Vulkan is turned off so that whatever happens to
+# lie in /usr/local/lib does not change the build.
+function build_wine() {
+  local workdir="$1" bison_bin="$2" mingw_bin="$3"
   local src="$workdir/src/wine-$WINE_VERSION" build="$workdir/build"
   mkdir -p "$build"
   (
     cd "$build"
-    export PATH="$bison_bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    export PATH="$bison_bin:$mingw_bin:/usr/bin:/bin:/usr/sbin:/sbin"
     "$src/configure" CC="clang -arch x86_64" CXX="clang++ -arch x86_64" \
-      --build=x86_64-apple-darwin --host=x86_64-apple-darwin --enable-archs=none \
-      --disable-tests --without-x --without-alsa --without-capi --without-cups --without-dbus \
+      --build=x86_64-apple-darwin --host=x86_64-apple-darwin --enable-archs=i386,x86_64 \
+      --disable-tests --without-x --without-alsa --without-capi --without-dbus \
       --without-ffmpeg --without-fontconfig --without-freetype --without-gettext \
       --without-gettextpo --without-gnutls --without-gphoto --without-gssapi \
-      --without-gstreamer --without-inotify --without-krb5 --without-netapi --without-opencl \
-      --without-oss --without-pcap --without-pcsclite --without-pulse --without-sane \
-      --without-sdl --without-udev --without-unwind --without-usb --without-v4l2 \
-      --without-wayland >"$workdir/configure.log" 2>&1 || die "configure failed, see $workdir/configure.log"
+      --without-gstreamer --without-inotify --without-krb5 --without-netapi \
+      --without-oss --without-pulse --without-sane --without-sdl --without-udev \
+      --without-usb --without-v4l2 --without-vulkan --without-wayland \
+      >"$workdir/configure.log" 2>&1 || die "configure failed, see $workdir/configure.log"
     make -j"$(sysctl -n hw.ncpu)" >"$workdir/make.log" 2>&1 || die "make failed, see $workdir/make.log"
   )
 }
 
 function check_output() {
-  local driver="$1/build/dlls/winemac.drv/winemac.so" exports
+  local build="$1/build" driver exports arch
+  driver="$build/dlls/winemac.drv/winemac.so"
   [ -f "$driver" ] || die "winemac.so was not built"
   exports="$(nm -gU "$driver")"
   [[ "$exports" == *" _macdrv_functions"* ]] || die "winemac.so does not export macdrv_functions"
   grep -a -q YAAGL_APP_ICON "$driver" || die "winemac.so lacks the icon switch"
+  for arch in i386 x86_64; do
+    [ -f "$build/dlls/ntdll/$arch-windows/ntdll.dll" ] || die "no $arch ntdll.dll"
+    grep -a -q WINE_ENABLE_TIMEOUT_FIX "$build/dlls/ws2_32/$arch-windows/ws2_32.dll" ||
+      die "$arch ws2_32.dll lacks the timeout switch"
+  done
+  [ -f "$build/dlls/wow64cpu/x86_64-windows/wow64cpu.dll" ] || die "no wow64cpu.dll"
   file "$driver"
-  echo "built: $1/build (macOS side only, not a runnable Wine)"
+  echo "built: $build"
 }
 
 function main() {
-  local here workdir bison_bin tarball
+  local here workdir bison_bin mingw_bin tarball
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   workdir="${WORKDIR:-$HOME/wine-$WINE_VERSION-build}"
   bison_bin="${BISON_BIN:-/opt/homebrew/opt/bison/bin}"
+  mingw_bin="${MINGW_BIN:-/opt/homebrew/opt/mingw-w64/bin}"
   [ -x "$bison_bin/bison" ] || die "need Homebrew bison (brew install bison)"
+  [ -x "$mingw_bin/x86_64-w64-mingw32-gcc" ] && [ -x "$mingw_bin/i686-w64-mingw32-gcc" ] ||
+    die "need the mingw-w64 cross compilers (brew install mingw-w64)"
   mkdir -p "$workdir"
   workdir="$(cd "$workdir" && pwd)"
   tarball="$workdir/wine-$WINE_VERSION.tar.xz"
   fetch_source "$tarball"
   prepare_source "$workdir" "$tarball" "$here"
-  build_unix_side "$workdir" "$bison_bin"
+  build_wine "$workdir" "$bison_bin" "$mingw_bin"
   check_output "$workdir"
 }
 
