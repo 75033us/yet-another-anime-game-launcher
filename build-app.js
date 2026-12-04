@@ -69,6 +69,16 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
       appDistributionName = config.cli.binaryName + " ZZZ";
       config.modes.window.icon = "/src/icons/ZZZ_Bang.cr.png";
       break;
+    case "hygos":
+      includeSophon = true;
+      bundleId = config.applicationId + ".hyg.os";
+      appDistributionName = config.cli.binaryName + " PP OS";
+      break;
+    case "hygcn":
+      includeSophon = true;
+      bundleId = config.applicationId + ".hyg.cn";
+      appDistributionName = config.cli.binaryName + " PP";
+      break;
     default:
       throw new Error("YAAGL_CHANNEL_CLIENT env required");
   }
@@ -324,7 +334,7 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
         <key>NSHumanReadableCopyright</key>
         <string>Copyright © 2023 3Shain.</string>
         <key>LSMinimumSystemVersion</key>
-        <string>${includeSophon ? "13.0" : "10.15.0"}</string>
+        <string>14.0</string>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsArbitraryLoads</key>
