@@ -1,0 +1,40 @@
+ntdll: retry write and exec faults that Rosetta raises on pages allowing them.
+
+NOT applied by build.sh: it compiles on top of 0001-0005, but no program has run
+with it.
+
+CrossOver hacks 24945 and 25719, ported by hand from riverfog7/macports-wine,
+branch crossover-wine, wine-stable/files/0008 and 0009: wine-11.23 rewrote this
+fault handler.  Differences from the originals: one condition for both, and it
+is skipped when the host refuses write+exec (write_exec_disallowed), where the
+upstream handling applies.  Not tested against the Rosetta fault itself, which
+we cannot reproduce on demand.  Licence: LGPL 2.1 or later, like Wine.
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index e2307c292e1..450d4a318c4 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -4563,6 +4563,23 @@ NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec,
+         WARN( "treating read fault in a readable page as a write fault, addr %p\n", addr );
+         err = EXCEPTION_WRITE_FAULT;
+     }
++
++    /* CW Hacks 24945 and 25719: Rosetta can report a write or exec fault on a
++     * page that already allows it. Drop and restore exec, then retry. Not when
++     * the host refuses write+exec: restoring exec could then fault for ever, and
++     * the handling below covers that case. */
++    if (!write_exec_disallowed &&
++        ((err == EXCEPTION_WRITE_FAULT &&
++          (get_unix_prot( vprot ) & (PROT_WRITE | PROT_EXEC)) == (PROT_WRITE | PROT_EXEC)) ||
++         (err == EXCEPTION_EXECUTE_FAULT && (get_unix_prot( vprot ) & PROT_EXEC))))
++    {
++        FIXME( "HACK: fault on a page that allows the access, err %lu addr %p\n", (unsigned long)err, addr );
++        mprotect_range( page, host_page_size, 0, VPROT_EXEC );
++        mprotect_range( page, host_page_size, VPROT_EXEC, 0 );
++        mutex_unlock( &virtual_mutex );
++        rec->ExceptionCode = STATUS_SUCCESS;
++        return STATUS_SUCCESS;
++    }
+ #endif
+
+     if (!is_inside_signal_stack( data, stack ) && (vprot & VPROT_GUARD))

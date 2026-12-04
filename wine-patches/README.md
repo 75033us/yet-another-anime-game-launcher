@@ -11,9 +11,10 @@ game window's Dock and Cmd-Tab icon can be a neutral image instead of the Window
 ## Newer upstream Wine
 
 [`11.23/`](11.23/README.md) holds patches and a build script for upstream `wine-11.23`. It builds the
-macOS side only and is not a runnable Wine. Changing `build.sh` alone is **not** enough to use 11.23
-(a PE toolchain, more patches, packaging, a launcher distro entry and a prefix wipe are involved);
-the full list is in that README. Everything below is about the 11.0 based driver that is installed.
+whole tree (with Homebrew `mingw-w64`) and runs console programs, but it is not usable for the game.
+Changing `build.sh` alone is **not** enough to use 11.23 (x86_64 libraries, more patches, packaging,
+a launcher distro entry and a prefix wipe are involved); the full list is in that README. Everything
+below is about the 11.0 based driver that is installed.
 
 ## Source it applies to
 

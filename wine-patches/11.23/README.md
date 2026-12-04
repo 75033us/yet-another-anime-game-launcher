@@ -1,8 +1,9 @@
-# Upstream Wine 11.23 for Yaagl: patches and partial build
+# Upstream Wine 11.23 for Yaagl: patches and a local build
 
-**State: not a runnable Wine.** `build.sh` builds the macOS side of `wine-11.23` (wineserver, the
-loader and the `*.so` modules) with the patches here. The Windows (PE) modules are not built, because
-no PE linker is installed. Nothing has run a game or even a Windows program with this build.
+**State: builds in full and runs console programs; not usable for the game.** `build.sh` builds
+`wine-11.23` (macOS side and the i386 and x86_64 Windows modules) with the patches here. Fonts, TLS,
+controller and video libraries are left out, some game patches are not ported, nothing is packaged,
+and no game, launcher or window has ever run on it.
 
 ## Source
 
@@ -17,23 +18,41 @@ no PE linker is installed. Nothing has run a game or even a Windows program with
 ## Build and check
 
 ```
-brew install bison          # already installed on this Mac
+brew install bison mingw-w64      # both already installed on this Mac
 WORKDIR="$HOME/wine-11.23-build" bash wine-patches/11.23/build.sh
 WORKDIR="$HOME/wine-11.23-build" bash wine-patches/11.23/smoke-test.sh
 ```
 
-Use a new, empty `WORKDIR`. A few minutes.
+Use a new, empty `WORKDIR`. The build takes a few minutes on a Mac Studio (18 cores). Nothing is
+`make install`ed; Wine runs from `$WORKDIR/build`.
 
-## Result (2026-12-03, Mac Studio, macOS 27.2, Xcode clang)
+`smoke-test.sh` uses new prefixes and a scratch `HOME` inside `WORKDIR` (a prefix links its
+Documents, Desktop and Downloads folders to `HOME`), and switches off the Mono and Gecko installers,
+menu entries and the Mac driver, so that nothing opens a window.
 
-- `build.sh` completed from an empty folder.
-- `wine --version` prints `wine-11.23`; `wineserver` started and stopped with a scratch prefix.
-- The built modules load, and `macdrv_functions` is exported with the expected entries.
-- `ws2_32/socket.c` and `wow64cpu/cpu.c` (Windows side) compile to objects for x86_64 with the
-  installed Homebrew clang; they were not linked.
-- Not tested: the icon switch, the DXMT view code, the timeout fix and the Rosetta fixes at run time.
+## Result (2026-12-03, Mac Studio, macOS 27.2, Xcode clang, mingw-w64 14.0.0 with GCC 16.2.0)
 
-## Patches
+First full build (patches `0001`-`0005`; `build.sh` then allowed fuzzy patching, checked fewer
+patch markers and had Vulkan switched on), `smoke-test.sh` passed:
+
+- `wine --version` prints `wine-11.23`; `wineserver` starts and stops; the built modules load and
+  `macdrv_functions` is exported with the expected entries.
+- `wineboot --init` created a prefix; `cmd /c ver` answered.
+- `windows-check.c`, built for x86_64 and for i386, passed: code it rewrites in its own process, and
+  code it writes and rewrites in another process, both run in their new form.
+
+The committed `build.sh` and patches, again from an empty folder: the build completes; `wine
+--version` prints `wine-11.23`; `wineserver` started and stopped with a scratch prefix;
+`check-exports.c` found `macdrv_functions` as expected. **The Windows checks were not repeated on
+this final build:** later in the same session its worktree guard refused a command that redirected
+`HOME` for a Wine run, and the session did not work around the refusal. Run `smoke-test.sh` to do
+them. The same patches plus `unproven/0006` also compile.
+
+Not tested: the icon switch, the DXMT view code, drawing, sound, video, the timeout fix, and whether
+the Rosetta patches `0004` and `0005` are needed or work (the check programs pass with them; there is
+no run without them).
+
+## Patches applied
 
 | File | What it does | Origin |
 |---|---|---|
@@ -43,21 +62,46 @@ Use a new, empty `WORKDIR`. A few minutes.
 | `0004` | Rosetta notices code written from another process | CrossOver hack 18947 |
 | `0005` | 32-bit code switching under Rosetta | CrossOver hack 20760 |
 
-Not ported, although the 11.0 based distros carry them (`riverfog7/macports-wine`, branch
-`crossover-wine`; upstream repository, read only):
+## Patches not applied
 
-| Patch | State on 11.23 |
+The 11.0 based distros carry these (`riverfog7/macports-wine`, branch `crossover-wine`; upstream
+repository, read only).
+
+| Patch | Assessment on 11.23 and this Mac |
 |---|---|
-| Rosetta `ntdll` hacks 23427, 24256, 24265 and Wine bug 56441 | do not apply (`signal_x86_64.c` changed) |
-| Rosetta hacks 24945, 25719 (faults on writable and executable pages) | apply only with fuzz; 11.23 rewrote this fault handling, so they need testing |
-| Rosetta hack 20186 | applies only with fuzz |
-| `kernelbase` hacks (extra command line, 13322/17315/21883) | do not apply |
-| Game video (Media Foundation) patch | applies only with fuzz (`mfreadwrite/reader.c` changed) |
-| Hack 22435 `ntdll` part | applies; only D3DMetal needs it |
+| Rosetta hacks 24945, 25719 (faults on writable and executable pages) | ported by hand in `unproven/0006`; it compiles, no program has run with it, and we cannot raise the fault on demand |
+| Rosetta hack 20186 (CET instruction) | not ported: `rosetta-probe.c` runs `rdsspd` without a fault |
+| Rosetta hack 23427 (`xgetbv`) | not ported: the probe runs `xgetbv` without a fault |
+| Wine bug 56441 (`fndisi`) | not ported: the probe runs `fndisi` without a fault |
+| Rosetta hacks 24256, 24265 (`MXCSR` in signal handlers) | not ported: in the probe the signal context holds the value that was set, after a signal and after a bad system call |
+| `kernelbase` hacks (13322, 17315, 21883 and the table they use) | not needed: they add switches for the Steam web helper |
+| Game video (Media Foundation) patch | not ported: 2 of 9 hunks fail without fuzzy matching, and this build has no media backend to try it with |
+| Hack 22435 `ntdll` part | not ported; only D3DMetal needs it |
+| `winemetal` placeholder module | not ported; the launcher copies DXMT's own `winemetal` files into place |
 | CN `crypt32` fix | not needed for the global game |
 | msync | left out; the Genshin launch file does not switch it on |
 
-Expect crashes or broken video until the Rosetta, `kernelbase` and video rows are dealt with.
+The probe is one small single-threaded program (`clang -arch x86_64 -o rosetta-probe
+rosetta-probe.c`). It shows that those four conditions did not occur here, not that a game on
+another macOS version cannot meet them.
+
+## Left out of the build
+
+Only the system, Xcode, `bison` and `mingw-w64` are used. The Homebrew libraries on this Mac are
+arm64 and cannot be linked into this x86_64 Wine. Sizes are those of the x86_64 copies bundled in the
+installed 11.0-1 distro (`wine/lib`), to show what a real build would need.
+
+| Library | Without it | x86_64 files in the installed distro |
+|---|---|---|
+| FreeType (with libpng, brotli, bzip2) | no fonts: text in Windows programs does not draw | about 1.9 MB |
+| GnuTLS (with nettle, hogweed, gmp, p11-kit, libtasn1, libidn2, libunistring, libintl, libiconv, libffi) | no TLS for Windows programs (`schannel`, public key parts of `bcrypt`) | about 9.4 MB |
+| SDL2 | controllers only through macOS HID | 1.6 MB |
+| GStreamer (FFmpeg is left out too) | no video or compressed audio decoding | `GStreamer.framework`, 820 MB on disk |
+| MoltenVK / Vulkan | no Vulkan; DXMT draws with Metal and does not use it | 5.5 MB |
+
+An old universal Vulkan SDK (2023) lies in `/usr/local/lib` on this Mac. The build ignores it
+(`--without-vulkan`). Building these libraries also needs their headers. Mono and Gecko are not
+included either.
 
 ## Known weak points of the ported code (from review, fix before running a game)
 
@@ -77,14 +121,10 @@ the game on 11.23 all of the following has to change:
 1. **A whole Wine, not one module.** An 11.23 `winemac.so` cannot be mixed into the 11.0-1 distro:
    the driver interface is 110 against 108 (`include/wine/gdi_driver.h`; `win32u` rejects a mismatch,
    `dlls/win32u/driver.c`), and the `wineserver` protocol is 988 against 1809 in the CrossOver source.
-2. **A PE toolchain, which is a new install.** 11.23 `configure` refuses `--without-mingw` on x86_64
-   macOS. The smallest option is `brew install lld` next to the installed Homebrew LLVM (Homebrew's
-   `lld` 23.1.7 depends on `llvm`, so expect an LLVM upgrade from 23.1.3; about 1.8 GB installed).
-   The alternative is `mingw-w64`. Then configure with `--enable-archs=i386,x86_64`.
-3. **x86_64 libraries.** FreeType, GnuTLS, SDL2, MoltenVK and GStreamer exist on this Mac only as
-   arm64 Homebrew builds, or inside the installed distro. `build.sh` leaves them all out; a real
-   build needs them (without FreeType and GnuTLS there are no fonts and no TLS).
-4. **Game patches.** Finish the table of patches that are not ported.
+2. **A PE toolchain.** 11.23 `configure` refuses `--without-mingw` on x86_64 macOS. Done here with
+   Homebrew `mingw-w64` and `--enable-archs=i386,x86_64`.
+3. **x86_64 libraries.** See "Left out of the build"; none of them is in yet.
+4. **Game patches.** See "Patches not applied".
 5. **DXMT.** The launcher copies DXMT build `654f547` into the Wine folder. Whether it works with
    11.23 is untested.
 6. **Our icon patch.** Done here (`0001`); the old patch does not apply to 11.23.

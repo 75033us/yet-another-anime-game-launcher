@@ -1,7 +1,8 @@
 #!/bin/bash
-# smoke-test.sh - check what build.sh produced, as far as that can go without
-# the Windows modules: version, wineserver start and stop, DXMT's lookup table.
-# Uses only a new scratch WINEPREFIX inside WORKDIR.
+# smoke-test.sh - check what build.sh produced: version, wineserver start and
+# stop, DXMT's lookup table, then wineboot and console programs (64- and
+# 32-bit).  Uses only new scratch WINEPREFIXes and a scratch HOME inside
+# WORKDIR.  It does not test drawing, sound, video or any game.
 #
 # Usage: WORKDIR=/the/build.sh/workdir bash smoke-test.sh
 set -euo pipefail
@@ -34,14 +35,43 @@ function check_exports() {
     "$build/dlls/winemac.drv/winemac.so"
 }
 
+function compile_windows_checks() {
+  local here="$1" workdir="$2" mingw_bin="$3"
+  "$mingw_bin/x86_64-w64-mingw32-gcc" -Wall -Werror -O1 -o "$workdir/windows-check64.exe" "$here/windows-check.c"
+  "$mingw_bin/i686-w64-mingw32-gcc" -Wall -Werror -O1 -o "$workdir/windows-check32.exe" "$here/windows-check.c"
+}
+
+# Runs Wine in a new prefix with a scratch HOME (a prefix links its Documents,
+# Desktop and Downloads to HOME).  No Mono or Gecko installer, no menu entries
+# and no Mac driver, so that nothing opens a window.  The subshell ends this
+# prefix's wineserver however it exits.
+function check_windows() {
+  local build="$1" workdir="$2"
+  mkdir -p "$workdir/smoke-home"
+  (
+    export HOME="$workdir/smoke-home" WINEPREFIX="$workdir/windows-prefix"
+    export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d;winemac.drv=d"
+    export WINEDEBUG="err+all,fixme-all"
+    trap '"$build/server/wineserver" -k || true' EXIT
+    "$build/loader/wine" wineboot --init
+    "$build/loader/wine" cmd /c ver
+    "$build/loader/wine" "$workdir/windows-check64.exe"
+    "$build/loader/wine" "$workdir/windows-check32.exe"
+  ) 2>"$workdir/smoke-wine.log" || die "a Windows check failed, see $workdir/smoke-wine.log"
+  echo "windows: wineboot, cmd and both check programs passed (log $workdir/smoke-wine.log)"
+}
+
 function main() {
-  local here workdir
+  local here workdir mingw_bin
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   [ -n "${WORKDIR:-}" ] || die "set WORKDIR to the folder build.sh used"
   workdir="$(cd "$WORKDIR" && pwd)"
+  mingw_bin="${MINGW_BIN:-/opt/homebrew/opt/mingw-w64/bin}"
   check_version "$workdir/build"
   check_wineserver "$workdir/build" "$workdir/smoke-prefix"
   check_exports "$workdir/build" "$here" "$workdir/check-exports"
+  compile_windows_checks "$here" "$workdir" "$mingw_bin"
+  check_windows "$workdir/build" "$workdir"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
