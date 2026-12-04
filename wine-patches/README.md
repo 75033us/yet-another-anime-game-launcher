@@ -60,8 +60,28 @@ copy is the one the launcher runs.
 
 Undo: `cp -p "$B/winemac.so.orig-61ab4fab" "$W/winemac.so"`.
 
-The launcher then has to set `YAAGL_APP_ICON=/path/to/icon.png` in the game's environment (separate
-launcher change); without it nothing changes.
+The launcher sets `YAAGL_APP_ICON` to its `sidecar/icons/GameWindowIconF.png` (`src/wine/wine.ts`);
+without that variable the patched driver behaves like the stock one.
+
+## Put back after a distribution install (automatic)
+
+A distribution install deletes `wine/` and unpacks a fresh download. After unpacking, the launcher
+copies the patched driver back in (`src/wine/neutral-driver.ts`), only when all of these hold:
+
+- the distribution is `11.0-1-crossover-signed-experimental`
+- the unpacked `lib/wine/x86_64-unix/winemac.so` has sha256
+  `61ab4fabe3beb557f87e806224dd3e84ead33a1c8b096b29e930cb7513e601e0`
+- the stored copy, `neutral-driver/winemac.so` in the launcher data folder (for the OS build
+  `~/Library/Application Support/Yaagl OS/neutral-driver/winemac.so`), has sha256
+  `912ea8e542f96d10c36a97597a0e622632d14adc7dde1a195cb3ba1125d3993b`
+
+Otherwise, or on any error, the stock driver stays, the install goes on, and one line starting
+`neutral driver:` in `neutralinojs.log` says why (nothing is logged for other distributions).
+
+The stored copy is placed by hand; the build does not ship it. The launcher's Uninstall button
+removes it together with the whole data folder. A rebuilt driver is not expected to have the same
+hash: after a rebuild (or a new upstream stock file) update the hashes in `neutral-driver.ts`,
+rebuild the app and replace the stored copy.
 
 ## Test results (2026-12-02, on a copy of the Wine folder, temporary prefix, notepad.exe)
 
@@ -77,6 +97,6 @@ launcher change); without it nothing changes.
 - CrossOver and Wine source is LGPL. Do not commit the tarball or a built binary.
 - The change runs inside the game's process like any Wine driver code. Anti-cheat behavior is unknown
   and untested with the real game. The game files are untouched.
-- A launcher Wine reinstall overwrites the installed `winemac.so` (and installing a different
-  non-D3DMetal distro wipes the prefix), so the swap must be redone afterwards. Never switch distro to
-  "apply" this.
+- A distribution install replaces `wine/` (and installing a different non-D3DMetal distro wipes the
+  prefix). Only the case described above gets the patched driver back by itself; a manual swap into
+  any other Wine must be redone. Never switch distro to "apply" this.
